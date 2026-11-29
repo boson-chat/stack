@@ -1,8 +1,9 @@
 #!/bin/sh
-# Boson installer (served at https://get.boson.chat):
+# Boson server installer (served at https://get.boson.chat/server; https://get.boson.chat asks
+# whether to install the app or a server and hands a server install to this):
 #
-#   curl -fsSL https://get.boson.chat | sudo sh
-#   curl -fsSL https://get.boson.chat | sudo sh -s -- --yes
+#   curl -fsSL https://get.boson.chat/server | sudo sh
+#   curl -fsSL https://get.boson.chat/server | sudo sh -s -- --yes
 #
 # Checks the OS, installs Docker if it's missing (Docker's official
 # convenience script, after asking), then starts the setup wizard
@@ -24,7 +25,7 @@
 #   --port PORT      wizard port (default 8443)
 #   --no-pull        use the image as it is locally (tests)
 #   --firewall       only the host firewall step below, then exit (an install
-#                    that already runs: curl -fsSL https://get.boson.chat | sudo sh -s -- --firewall)
+#                    that already runs: curl -fsSL https://get.boson.chat/server | sudo sh -s -- --firewall)
 #
 # Host firewall: with ufw active, it allows the stack network to reach
 # node-exporter (the metrics profile, host metrics: the admin panel's job
@@ -104,7 +105,7 @@ if [ "$(id -u)" != 0 ]; then
 		exec sudo BOSON_SETUP_IMAGE="$IMAGE" BOSON_INSTALL_DIR="$DIR" BOSON_SETUP_PORT="$PORT" \
 			BOSON_SETUP_DNS_SERVER="${BOSON_SETUP_DNS_SERVER:-}" BOSON_SETUP_GITHUB_TOKEN="${BOSON_SETUP_GITHUB_TOKEN:-}" sh "$0" $flags
 	fi
-	die "run it as root: curl -fsSL https://get.boson.chat | sudo sh"
+	die "run it as root: curl -fsSL https://get.boson.chat/server | sudo sh"
 fi
 
 # ---- the host firewall (ufw) --------------------------------------------------

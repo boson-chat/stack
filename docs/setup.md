@@ -3,7 +3,7 @@
 The quickest way onto a fresh Linux server:
 
 ```sh
-curl -fsSL https://get.boson.chat | sudo sh
+curl -fsSL https://get.boson.chat/server | sudo sh
 ```
 
 ```
@@ -28,7 +28,7 @@ makes), it also allows the stack network to reach node-exporter: one rule,
 default-deny INPUT drops the scrapes and the admin panel's Service health
 shows job `node` down. The setup wizard and the admin panel's updates run in
 containers and can't change the host firewall, so an install that already
-runs gets it with `curl -fsSL https://get.boson.chat | sudo sh -s -- --firewall`.
+runs gets it with `curl -fsSL https://get.boson.chat/server | sudo sh -s -- --firewall`.
 `test/install/ufw.sh` tests it against a fake `ufw`.
 
 ## The wizard

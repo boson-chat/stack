@@ -370,13 +370,13 @@ from the stack bridge to the host too, so 9100 has to be open to the stack
 subnet only (nothing on the public interface changes).
 
 This is automatic now: with ufw active, the installer (`install.sh`,
-get.boson.chat) adds that rule, from `STACK_SUBNET` to `NODE_EXPORTER_ADDR`
+get.boson.chat/server) adds that rule, from `STACK_SUBNET` to `NODE_EXPORTER_ADDR`
 (`.env`; default 10.203.53.0/24 and 10.203.53.1), once, with the comment
 `boson: metrics -> node-exporter`, and prints one line saying so. On an
 install that already runs, only that step:
 
 ```sh
-curl -fsSL https://get.boson.chat | sudo sh -s -- --firewall
+curl -fsSL https://get.boson.chat/server | sudo sh -s -- --firewall
 ```
 
 The setup wizard's Firewall step also tests the path from a container on the
