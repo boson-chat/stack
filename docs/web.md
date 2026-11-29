@@ -81,10 +81,10 @@ these are the guards:
 
 | Guard | What | Setting (default) |
 |---|---|---|
-| Ports | IRC ports only: 6660–6669, 6697, 7000, 7070, 9999. Anything else is refused before dialing. | `WEBIRC_EXTRA_PORTS` (none), e.g. `6680,8000-8001` |
+| Ports | IRC ports only: 6660–6669, 6697, 7000, 7070, 9999, plus the extra ports you allow (e.g. a bouncer's 4353). Anything else is refused before dialing. System ports (below 1024: SMTP, SSH, HTTP…) and well-known services' ports (databases, caches, the Docker API, proxies, remote desktops: `bosonForbiddenPorts`) can never be allowed: they'd make the gateway a spam relay or a scanner. | `webirc.extra_ports` in `config/boson.yaml` (admin panel: **Web gateway**, live), else `WEBIRC_EXTRA_PORTS` (none), e.g. `6680,8000-8001` |
 | Addresses | The address actually dialed (after DNS, so a name that rebinds to an internal address is caught) must be public: loopback, private, link-local, CGNAT, multicast, documentation and reserved ranges (v4 and v6) are refused. | `WEBIRC_ALLOW_PRIVATE` (false; dev/e2e only) |
 | Aliases | The only internal targets: a requested `host:port` is sent to `target:port` instead, plaintext, internal addresses allowed. This network's own Ergo by default. | `WEBIRC_ALIASES` (`IRC_HOST:6697` and `IRC_HOST:6667` → `ergo:6680`) |
-| Allow / deny | Hostname globs (`*.libera.chat`); deny wins; an empty allow list means any public network. | `WEBIRC_UPSTREAM_ALLOW`, `WEBIRC_UPSTREAM_DENY` |
+| Allow / deny | Hostname globs (`*.libera.chat`); deny wins; an empty allow list means any public network. | `webirc.upstream_allow` / `.upstream_deny` in `config/boson.yaml` (live), else `WEBIRC_UPSTREAM_ALLOW`, `WEBIRC_UPSTREAM_DENY` |
 | Per client IP | Concurrent connections, and new connections a minute (a token bucket: that many at once, then one every 60 s / N). | `WEBIRC_MAX_PER_IP` (30), `WEBIRC_RATE_PER_MIN` (60); 0 = no cap |
 | Lines | After registration a client may send `WEBIRC_THROTTLE_BURST` lines at once, then `WEBIRC_THROTTLE` a second (registration itself isn't throttled). Networks add their own flood control on top (Ergo: 5 lines, then 2 a second). | `WEBIRC_THROTTLE` (4), `WEBIRC_THROTTLE_BURST` (20) |
 | Origins | Only pages from these origins may open the WebSocket (non-browser clients send none; the caps above still apply). | `WEBIRC_ORIGINS` (`https://WEB_HOST`) |

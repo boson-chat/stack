@@ -447,6 +447,20 @@ version: 1
 #     # The keys are secrets: FILES_S3_ACCESS_KEY / FILES_S3_SECRET_KEY in
 #     # .env, never here.
 
+# ---- webirc: the web gateway (docs/web.md) --------------------------------------
+# webirc:
+#   # Ports the web client may connect to besides the IRC ones (6660-6669,
+#   # 6697, 7000, 7070, 9999): a bouncer's port, a network on an odd one.
+#   # Ports below 1024 and well-known services' (databases, the Docker API,
+#   # proxies…) are always refused. Default: WEBIRC_EXTRA_PORTS (none).
+#   extra_ports: [4353, "8000-8001"]
+#   # Only these servers (host globs); empty = any public server.
+#   # Default: WEBIRC_UPSTREAM_ALLOW.
+#   upstream_allow: []
+#   # Never these servers; wins over upstream_allow.
+#   # Default: WEBIRC_UPSTREAM_DENY.
+#   upstream_deny: []
+
 # ---- admin: the admin panel itself -----------------------------------------------
 # admin:
 #   # Register / edit this network's listing in the boson directory from the

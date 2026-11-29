@@ -776,7 +776,7 @@ services:
       # status listener (compose network only, never published).
       BOSON_CONFIG: /config/boson.yaml
       CONFIG_STATUS_TARGETS: >-
-        ${ADMIN_CONFIG_STATUS_TARGETS:-auth=http://auth:8081/internal/config/status,quicvoiced=http://quicvoiced:8080/internal/config/status,directory=http://directory:8081/internal/config/status,ergo=http://ergo:8098/internal/config/status,api=http://api:3001/internal/config/status,files=http://files:3001/internal/config/status}
+        ${ADMIN_CONFIG_STATUS_TARGETS:-auth=http://auth:8081/internal/config/status,quicvoiced=http://quicvoiced:8080/internal/config/status,directory=http://directory:8081/internal/config/status,ergo=http://ergo:8098/internal/config/status,api=http://api:3001/internal/config/status,files=http://files:3001/internal/config/status,webircgateway=http://webircgateway:8081/internal/config/status}
       PUBLIC_URL: https://${ADMIN_HOST:-admin.${DOMAIN:-localhost}}
       # This install's domain: the Federation page checks
       # https://BOSON_DOMAIN/.well-known/boson.json (admin with
@@ -1587,15 +1587,20 @@ services:
       # listener, with WEBIRC.
       WEBIRC_ALIASES: ${WEBIRC_ALIASES:-${IRC_HOST:-irc.invalid}:6697=ergo:6680,${IRC_HOST:-irc.invalid}:6667=ergo:6680}
       WEBIRC_PASSWORDS: ${WEBIRC_PASSWORDS:-ergo=${WEBIRC_PASSWORD:-}}
+      # Defaults; config/boson.yaml webirc.extra_ports, .upstream_allow and
+      # .upstream_deny win (live; the admin panel's Web gateway settings).
       WEBIRC_EXTRA_PORTS: ${WEBIRC_EXTRA_PORTS:-}
       WEBIRC_UPSTREAM_ALLOW: ${WEBIRC_UPSTREAM_ALLOW:-}
       WEBIRC_UPSTREAM_DENY: ${WEBIRC_UPSTREAM_DENY:-}
+      BOSON_CONFIG: /config/boson.yaml
       WEBIRC_MAX_PER_IP: ${WEBIRC_MAX_PER_IP:-30}
       WEBIRC_RATE_PER_MIN: ${WEBIRC_RATE_PER_MIN:-60}
       WEBIRC_THROTTLE: ${WEBIRC_THROTTLE:-4}
       WEBIRC_THROTTLE_BURST: ${WEBIRC_THROTTLE_BURST:-20}
       WEBIRC_LOG_LEVEL: ${WEBIRC_LOG_LEVEL:-2}
     read_only: true
+    volumes:
+      - ./config:/config:ro
     tmpfs:
       - /etc/webircgateway:uid=10001,gid=10001,mode=0700
     cap_drop: [ALL]

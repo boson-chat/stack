@@ -33,7 +33,7 @@ serves them. [docs/branding.md](branding.md) covers branding and email
 customization.
 
 Mounts: `admin` mounts `./config` read-write, every other reader (`auth`,
-`ergo`, `roleserv`, `quicvoiced`, `directory`, `api`) mounts it read-only. It's the
+`ergo`, `roleserv`, `quicvoiced`, `directory`, `api`, `webircgateway`) mounts it read-only. It's the
 **directory** that's mounted, not the file: the panel saves by writing a
 temp file next to it and renaming it over `boson.yaml`, and a single-file
 bind mount would keep showing the old file.
@@ -45,7 +45,7 @@ means "use the env value, else the default". Removing a key resets it; the
 panel's **Reset to default** does exactly that.
 
 Each service reads only its own section (`auth:`, `branding:`, `irc:`,
-`voice:`, `directory:`, `nick_claim:`, `files:`, `roles:`, `admin:`, and the shared `network:`) and ignores keys it
+`voice:`, `directory:`, `nick_claim:`, `files:`, `roles:`, `webirc:`, `admin:`, and the shared `network:`) and ignores keys it
 doesn't know. `version: 1` is required at the top.
 
 ## Keys (schema v1)
@@ -118,6 +118,8 @@ admin needs to change it in the panel.
 | `files.storage.min_free` | size | `2GB` | live | files | `settings.manage` |
 | `files.storage.capacity` | size (s3 only) | – (no guard) | live | files | `settings.manage` |
 | `files.storage.s3.endpoint` / `.bucket` / `.region` / `.path_style` / `.public_base_url` | string / string / string / bool / URL | – / – / `auto` / `true` / – | **restart** | files | `settings.manage` |
+| `webirc.extra_ports` | list of ports (`4353`) and ranges (`"8000-8001"`) besides the IRC defaults; never below 1024 or a well-known service's ([web.md](web.md#the-gateway)) | `WEBIRC_EXTRA_PORTS` | live | webircgateway | `services.manage` (Web gateway) |
+| `webirc.upstream_allow` / `.upstream_deny` | lists of host globs (`*.libera.chat`); deny wins, an empty allow list = any public server | `WEBIRC_UPSTREAM_ALLOW` / `WEBIRC_UPSTREAM_DENY` | live | webircgateway | `services.manage` (Web gateway) |
 | `admin.directory_registration` | bool | `ADMIN_DIRECTORY_REGISTRATION` | live | admin | `directory.manage` |
 | `admin.directory_hostname` | hostname | `IRC_HOST` (admin's `IRC_CHECK_SERVER_NAME`) | live | admin | `directory.manage` |
 | `admin.tls_check_hosts` | list of `host:port[@dial-host:port]`, ≤ 20 | `ADMIN_TLS_CHECK_HOSTS`, else every `CERT_HOSTS` host (443 via traefik, `IRC_HOST` on 6697) | live | admin | `services.manage` |

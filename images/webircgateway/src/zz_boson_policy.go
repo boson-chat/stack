@@ -8,7 +8,9 @@ package webircgateway
 // WebSocket→TCP gateway from being an open proxy. Read from the environment
 // once at start:
 //
-//	WEBIRC_EXTRA_PORTS      ports allowed besides the IRC defaults ("6680,8000-8001")
+//	WEBIRC_EXTRA_PORTS      ports allowed besides the IRC defaults ("6680,8000-8001");
+//	                        never a system port (< 1024) or a well-known service's
+//	                        (bosonForbiddenPorts)
 //	WEBIRC_ALIASES          internal targets: "irc.boson.chat:6697=ergo:6680,…"
 //	WEBIRC_ALLOW_PRIVATE    true: any destination may be internal (dev/e2e only)
 //	WEBIRC_UPSTREAM_ALLOW   hostname globs; when set, only these ("*.libera.chat,irc.oftc.net")
@@ -18,6 +20,10 @@ package webircgateway
 //	WEBIRC_RATE_PER_MIN     new connections per client IP per minute (default 10, 0 = no cap)
 //	WEBIRC_THROTTLE_BURST   lines a registered client may send at once before the
 //	                        throttle (lines/s, config) applies (default 20)
+//
+// The extra ports and the allow/deny lists can also come from the stack
+// config file (BOSON_CONFIG, webirc: section, zz_boson_config.go), followed
+// live; a key there wins over its variable.
 //
 // Refusals reach the client as one IRC line before the socket closes:
 //
@@ -33,6 +39,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -58,11 +65,22 @@ type bosonIPState struct {
 	seen    time.Time
 }
 
+// bosonLists are the parts of the policy the config file can change while
+// the gateway runs.
+type bosonLists struct {
+	ports       map[int]bool
+	allow, deny []glob.Glob
+}
+
 type bosonPolicy struct {
-	ports        map[int]bool
+	// lists holds a *bosonLists, swapped whole on a config change.
+	lists atomic.Value
+	// env* are the variables' values: what a key absent from the file
+	// falls back to.
+	envExtra, envAllow, envDeny []string
+
 	aliases      map[string]bosonAlias // "host:port", lowercase
 	allowPrivate bool
-	allow, deny  []glob.Glob
 	passwords    map[string]string
 	maxPerIP     int
 	ratePerMin   int
@@ -91,6 +109,34 @@ func init() {
 	})
 }
 
+// bosonForbiddenPorts are well-known services' ports above 1024 that no
+// setting may open (below 1024 are all refused): with them the gateway
+// would be a proxy to databases, caches, container APIs, remote desktops
+// and HTTP proxies on any public host.
+var bosonForbiddenPorts = map[int]string{
+	1080: "SOCKS proxies", 1433: "SQL Server", 1521: "Oracle", 2049: "NFS", 2375: "the Docker API", 2376: "the Docker API",
+	2379: "etcd", 2380: "etcd", 3128: "HTTP proxies", 3306: "MySQL", 3389: "remote desktop", 5432: "PostgreSQL",
+	5672: "AMQP", 5900: "VNC", 5984: "CouchDB", 6379: "Redis", 6443: "Kubernetes", 8080: "HTTP proxies", 8443: "HTTPS",
+	9042: "Cassandra", 9092: "Kafka", 9200: "Elasticsearch", 9300: "Elasticsearch", 10250: "Kubernetes", 11211: "memcached",
+	15672: "RabbitMQ", 27017: "MongoDB",
+}
+
+// bosonForbiddenErr is a port that may never be opened.
+type bosonForbiddenErr struct{ why string }
+
+func (e bosonForbiddenErr) Error() string { return e.why }
+
+// bosonPortAllowed is "" when port may be opened, else why not.
+func bosonPortAllowed(port int) string {
+	if port < 1024 {
+		return fmt.Sprintf("port %d is a system port, never an IRC one", port)
+	}
+	if what, ok := bosonForbiddenPorts[port]; ok {
+		return fmt.Sprintf("port %d is %s' port, never opened through the gateway", port, what)
+	}
+	return ""
+}
+
 func parsePorts(specs []string) (map[int]bool, error) {
 	out := map[int]bool{}
 	for _, s := range specs {
@@ -108,11 +154,65 @@ func parsePorts(specs []string) (map[int]bool, error) {
 			return nil, fmt.Errorf("bad port or range %q", s)
 		}
 		for p := a; p <= b; p++ {
+			if bosonDefault(p) {
+				out[p] = true
+				continue
+			}
+			if why := bosonPortAllowed(p); why != "" {
+				if a == b {
+					return nil, bosonForbiddenErr{why}
+				}
+				return nil, bosonForbiddenErr{fmt.Sprintf("range %q: %s", s, why)}
+			}
 			out[p] = true
 		}
 	}
 	return out, nil
 }
+
+// bosonDefault reports whether port is one of the IRC defaults.
+func bosonDefault(port int) bool {
+	for _, s := range bosonDefaultPorts {
+		lo, hi, _ := strings.Cut(s, "-")
+		a, _ := strconv.Atoi(lo)
+		b := a
+		if hi != "" {
+			b, _ = strconv.Atoi(hi)
+		}
+		if port >= a && port <= b {
+			return true
+		}
+	}
+	return false
+}
+
+// buildLists makes the live lists from the extra ports and the allow/deny
+// globs.
+func buildLists(extra, allow, deny []string) (*bosonLists, error) {
+	l := &bosonLists{}
+	var err error
+	if l.ports, err = parsePorts(append(append([]string{}, bosonDefaultPorts...), extra...)); err != nil {
+		return nil, fmt.Errorf("extra ports: %w", err)
+	}
+	for _, g := range allow {
+		m, err := glob.Compile(strings.ToLower(g))
+		if err != nil {
+			return nil, fmt.Errorf("upstream allow: %q: %w", g, err)
+		}
+		l.allow = append(l.allow, m)
+	}
+	for _, g := range deny {
+		m, err := glob.Compile(strings.ToLower(g))
+		if err != nil {
+			return nil, fmt.Errorf("upstream deny: %q: %w", g, err)
+		}
+		l.deny = append(l.deny, m)
+	}
+	return l, nil
+}
+
+// cur is the lists in effect.
+func (p *bosonPolicy) cur() *bosonLists { return p.lists.Load().(*bosonLists) }
 
 func splitList(v string) []string {
 	var out []string
@@ -161,9 +261,25 @@ func loadBosonPolicy(get func(string) string) (*bosonPolicy, error) {
 		now:       time.Now,
 	}
 	var err error
-	if p.ports, err = parsePorts(append(append([]string{}, bosonDefaultPorts...), splitList(get("WEBIRC_EXTRA_PORTS"))...)); err != nil {
-		return nil, fmt.Errorf("WEBIRC_EXTRA_PORTS: %w", err)
+	// A port the variable names that may never be opened is left out (with
+	// a warning) rather than stopping the gateway; a malformed one stops it.
+	for _, spec := range splitList(get("WEBIRC_EXTRA_PORTS")) {
+		if _, err := parsePorts([]string{spec}); err != nil {
+			var fe bosonForbiddenErr
+			if errors.As(err, &fe) {
+				fmt.Fprintln(os.Stderr, "webircgateway: WEBIRC_EXTRA_PORTS: left out:", err)
+				continue
+			}
+			return nil, fmt.Errorf("WEBIRC_EXTRA_PORTS: %w", err)
+		}
+		p.envExtra = append(p.envExtra, spec)
 	}
+	p.envAllow, p.envDeny = splitList(get("WEBIRC_UPSTREAM_ALLOW")), splitList(get("WEBIRC_UPSTREAM_DENY"))
+	l, err := buildLists(p.envExtra, p.envAllow, p.envDeny)
+	if err != nil {
+		return nil, fmt.Errorf("WEBIRC_*: %w", err)
+	}
+	p.lists.Store(l)
 	for _, a := range splitList(get("WEBIRC_ALIASES")) {
 		from, to, ok := strings.Cut(a, "=")
 		if !ok {
@@ -185,19 +301,6 @@ func loadBosonPolicy(get func(string) string) (*bosonPolicy, error) {
 		p.allowPrivate = true
 	default:
 		return nil, fmt.Errorf("WEBIRC_ALLOW_PRIVATE must be true or false")
-	}
-	for _, k := range []string{"WEBIRC_UPSTREAM_ALLOW", "WEBIRC_UPSTREAM_DENY"} {
-		for _, g := range splitList(get(k)) {
-			m, err := glob.Compile(strings.ToLower(g))
-			if err != nil {
-				return nil, fmt.Errorf("%s: %q: %w", k, g, err)
-			}
-			if k == "WEBIRC_UPSTREAM_ALLOW" {
-				p.allow = append(p.allow, m)
-			} else {
-				p.deny = append(p.deny, m)
-			}
-		}
 	}
 	for _, kv := range splitList(get("WEBIRC_PASSWORDS")) {
 		h, pw, ok := strings.Cut(kv, "=")
@@ -252,16 +355,17 @@ func (p *bosonPolicy) decide(host string, port int, tls bool) bosonDecision {
 	if host == "" {
 		return refused("host", "send HOST <server>:[+]<port> first")
 	}
-	if !p.ports[port] {
+	l := p.cur()
+	if !l.ports[port] {
 		return refused("port", fmt.Sprintf("port %d is not an IRC port", port))
 	}
 	if a, ok := p.aliases[net.JoinHostPort(host, strconv.Itoa(port))]; ok {
 		return bosonDecision{host: a.host, port: a.port, tls: false, allowPrivate: true, password: p.passwords[a.host]}
 	}
-	if p.matches(p.deny, host) {
+	if p.matches(l.deny, host) {
 		return refused("denied", host+" is not allowed through this gateway")
 	}
-	if len(p.allow) > 0 && !p.matches(p.allow, host) {
+	if len(l.allow) > 0 && !p.matches(l.allow, host) {
 		return refused("denied", host+" is not allowed through this gateway")
 	}
 	return bosonDecision{host: host, port: port, tls: tls, allowPrivate: p.allowPrivate, password: p.passwords[host]}

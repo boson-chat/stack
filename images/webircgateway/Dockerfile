@@ -8,6 +8,8 @@
 #               QUIT and close the network connection as soon as the client goes
 #   src/      — zz_boson_policy.go: IRC ports only, aliases, allow/deny lists,
 #               per-IP caps, WEBIRC passwords (all from the environment);
+#               zzz_boson_config.go: extra ports and allow/deny lists from
+#               config/boson.yaml (webirc:), followed live, status on :8081;
 #               zz_boson_close.go: leaving the network when the client closes
 # entrypoint.sh renders the config file from the environment.
 ARG WEBIRCGATEWAY_COMMIT=be9fd5be5d995184d61fac64fc1742ceca25e05f
@@ -38,7 +40,8 @@ COPY --from=build /out/webircgateway /usr/local/bin/webircgateway
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 USER wig
 # 8080: HTTP (WebSocket at /webirc/websocket/, health at /webirc/info);
-# Traefik terminates TLS in front of it.
-EXPOSE 8080
+# Traefik terminates TLS in front of it. 8081: /internal/config/status
+# (compose network only, never routed).
+EXPOSE 8080 8081
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 CMD wget -qO- http://127.0.0.1:8080/webirc/info >/dev/null || exit 1
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
