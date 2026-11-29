@@ -37,7 +37,7 @@ On a fresh Linux server, the setup wizard does all of the below from a web
 page ([docs/setup.md](docs/setup.md)):
 
 ```sh
-curl -fsSL https://get.boson.chat | sudo sh     # then open the URL it prints
+curl -fsSL https://get.boson.chat/server | sudo sh     # then open the URL it prints
 ```
 
 By hand:
@@ -304,10 +304,10 @@ keys in the database).
   default `STACK_SUBNET`; change both together), an address only containers
   on the stack network route to. Host firewalls that drop incoming traffic
   by default (ufw) also drop it from the stack bridge. The installer
-  (`install.sh`, get.boson.chat) adds the one rule needed when ufw is
+  (`install.sh`, get.boson.chat/server) adds the one rule needed when ufw is
   active, from `STACK_SUBNET` to `NODE_EXPORTER_ADDR` port 9100/tcp only
   (comment `boson: metrics -> node-exporter`); for an install that already
-  runs, `curl -fsSL https://get.boson.chat | sudo sh -s -- --firewall` does
+  runs, `curl -fsSL https://get.boson.chat/server | sudo sh -s -- --firewall` does
   just that step. The setup wizard's Firewall step tests the path and shows
   the command when it's dropped. By hand (another firewall, or the fallback):
   `sudo ufw allow from 10.203.53.0/24 to 10.203.53.1 port 9100 proto tcp comment 'boson: metrics -> node-exporter'`.
