@@ -1,0 +1,16 @@
+diff --git a/pkg/webircgateway/client_command_handlers.go b/pkg/webircgateway/client_command_handlers.go
+index 354e687..694ed13 100644
+--- a/pkg/webircgateway/client_command_handlers.go
++++ b/pkg/webircgateway/client_command_handlers.go
+@@ -100,7 +100,10 @@ func (c *Client) ProcessLineFromUpstream(data string) string {
+ 			modes := m.GetParam(1, "")
+ 
+ 			channel := c.IrcState.GetChannel(channelName)
+-			if channel != nil {
++			// boson: upstream has this inverted (!= nil), so a MODE naming
++			// our nick on a channel the state doesn't hold yet dereferenced
++			// nil and the whole line was dropped (the client never saw it).
++			if channel == nil {
+ 				channel = irc.NewStateChannel(channelName)
+ 				c.IrcState.SetChannel(channel)
+ 			}
