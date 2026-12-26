@@ -2,6 +2,7 @@ package webircgateway
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -22,12 +23,12 @@ func mustPolicy(t *testing.T, m map[string]string) *bosonPolicy {
 
 func TestPorts(t *testing.T) {
 	p := mustPolicy(t, map[string]string{"WEBIRC_EXTRA_PORTS": "6680, 8000-8001"})
-	for _, port := range []int{6660, 6667, 6669, 6697, 7000, 7070, 9999, 6680, 8000, 8001} {
+	for _, port := range []int{4353, 6660, 6667, 6669, 6697, 7000, 7070, 9999, 6680, 8000, 8001} {
 		if d := p.decide("irc.example.net", port, true); d.refused != "" {
 			t.Errorf("port %d refused: %s", port, d.refused)
 		}
 	}
-	for _, port := range []int{22, 25, 80, 443, 5432, 6670, 6698, 8002, 65535} {
+	for _, port := range []int{22, 25, 80, 443, 4352, 4354, 5432, 6670, 6698, 8002, 8080, 65535} {
 		d := p.decide("irc.example.net", port, true)
 		if !strings.HasPrefix(d.refused, "Gateway refused (port):") {
 			t.Errorf("port %d: %q", port, d.refused)
@@ -37,6 +38,51 @@ func TestPorts(t *testing.T) {
 		if _, err := loadBosonPolicy(envOf(map[string]string{"WEBIRC_EXTRA_PORTS": bad})); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+// WEBIRC_ANY_PORT: off, only the IRC ports (and evrd's 4353); on, any port
+// from 1024 up, but never a system port or a well-known service's.
+func TestAnyPort(t *testing.T) {
+	off := mustPolicy(t, nil)
+	if d := off.decide("irc.example.net", 4353, true); d.refused != "" {
+		t.Errorf("4353 refused: %s", d.refused)
+	}
+	for _, port := range []int{8000, 8080, 16667} {
+		if d := off.decide("irc.example.net", port, true); d.refused != fmt.Sprintf("Gateway refused (port): port %d is not an IRC port", port) {
+			t.Errorf("off: port %d: %q", port, d.refused)
+		}
+	}
+	on := mustPolicy(t, map[string]string{"WEBIRC_ANY_PORT": "true"})
+	for _, port := range []int{1024, 4353, 6697, 8000, 8081, 16667, 65535} {
+		if d := on.decide("irc.example.net", port, true); d.refused != "" {
+			t.Errorf("on: port %d refused: %s", port, d.refused)
+		}
+	}
+	for port, why := range map[int]string{
+		1: "system port", 22: "system port", 80: "system port", 443: "system port", 1023: "system port",
+		5432: "PostgreSQL", 2375: "the Docker API", 6379: "Redis", 8080: "HTTP proxies", 1080: "SOCKS",
+	} {
+		d := on.decide("irc.example.net", port, true)
+		if !strings.HasPrefix(d.refused, "Gateway refused (port):") || !strings.Contains(d.refused, why) {
+			t.Errorf("on: port %d: %q", port, d.refused)
+		}
+	}
+	// The other guards still apply.
+	deny := mustPolicy(t, map[string]string{"WEBIRC_ANY_PORT": "1", "WEBIRC_UPSTREAM_DENY": "bad.example"})
+	if d := deny.decide("bad.example", 8000, true); !strings.Contains(d.refused, "(denied)") {
+		t.Errorf("deny with any port: %q", d.refused)
+	}
+	if d := on.decide("irc.example.net", 8000, true); d.allowPrivate {
+		t.Error("any port gave allowPrivate")
+	}
+	for _, v := range []string{"", "false", "0", "no", "FALSE"} {
+		if p := mustPolicy(t, map[string]string{"WEBIRC_ANY_PORT": v}); p.cur().anyPort {
+			t.Errorf("%q turned any port on", v)
+		}
+	}
+	if _, err := loadBosonPolicy(envOf(map[string]string{"WEBIRC_ANY_PORT": "maybe"})); err == nil {
+		t.Error("WEBIRC_ANY_PORT=maybe accepted")
 	}
 }
 

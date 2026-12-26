@@ -4,7 +4,7 @@
 package webircgateway
 
 // The stack config file (docs/config.md): the webirc: section sets the
-// gateway's extra ports and allow/deny lists, followed while the gateway
+// gateway's extra ports, any port and allow/deny lists, followed while the gateway
 // runs. A key in the file wins over its WEBIRC_* variable; an absent key
 // falls back to the variable. A file that doesn't parse, or a value that
 // isn't allowed, is never used: the last good lists stay, and the error is
@@ -15,7 +15,8 @@ package webircgateway
 //	                        never routed by Traefik)
 //
 //	webirc:
-//	  extra_ports: [4353, "8000-8001"]
+//	  extra_ports: [6680, "8000-8001"]
+//	  any_port: false   # true: any port from 1024 up but bosonForbiddenPorts
 //	  upstream_allow: ["*.libera.chat"]
 //	  upstream_deny: ["irc.example.org"]
 
@@ -36,6 +37,7 @@ import (
 // bosonFileSection is the webirc: section; nil fields are absent keys.
 type bosonFileSection struct {
 	ExtraPorts    *[]yaml.Node `yaml:"extra_ports"`
+	AnyPort       *bool        `yaml:"any_port"`
 	UpstreamAllow *[]string    `yaml:"upstream_allow"`
 	UpstreamDeny  *[]string    `yaml:"upstream_deny"`
 }
@@ -75,20 +77,23 @@ func (p *bosonPolicy) listsFromFile(data []byte) (*bosonLists, error) {
 	if f.Version != 1 {
 		return nil, fmt.Errorf("version: %d isn't a version this gateway reads (want 1)", f.Version)
 	}
-	extra, allow, deny := p.envExtra, p.envAllow, p.envDeny
+	extra, anyPort, allow, deny := p.envExtra, p.envAnyPort, p.envAllow, p.envDeny
 	if w := f.WebIRC; w != nil {
 		if w.ExtraPorts != nil {
 			extra = nil
 			for _, n := range *w.ExtraPorts {
 				v := strings.TrimSpace(n.Value)
 				if n.Kind != yaml.ScalarNode || v == "" {
-					return nil, fmt.Errorf("line %d: webirc.extra_ports: entries are ports (4353) or ranges (\"8000-8001\")", n.Line)
+					return nil, fmt.Errorf("line %d: webirc.extra_ports: entries are ports (6680) or ranges (\"8000-8001\")", n.Line)
 				}
 				if _, err := parsePorts([]string{v}); err != nil {
 					return nil, fmt.Errorf("line %d: webirc.extra_ports: %w", n.Line, err)
 				}
 				extra = append(extra, v)
 			}
+		}
+		if w.AnyPort != nil {
+			anyPort = *w.AnyPort
 		}
 		if w.UpstreamAllow != nil {
 			allow = *w.UpstreamAllow
@@ -97,7 +102,7 @@ func (p *bosonPolicy) listsFromFile(data []byte) (*bosonLists, error) {
 			deny = *w.UpstreamDeny
 		}
 	}
-	l, err := buildLists(extra, allow, deny)
+	l, err := buildLists(extra, anyPort, allow, deny)
 	if err != nil {
 		return nil, fmt.Errorf("webirc: %w", err)
 	}
@@ -112,8 +117,7 @@ func (f *bosonFollower) check(force bool) {
 	defer f.mu.Unlock()
 	if errors.Is(err, os.ErrNotExist) {
 		if force || !f.mtime.IsZero() {
-			l, _ := buildLists(f.pol.envExtra, f.pol.envAllow, f.pol.envDeny)
-			f.pol.lists.Store(l)
+			f.pol.lists.Store(f.pol.envLists())
 			f.mtime, f.size = time.Time{}, 0
 			now := time.Now().UTC()
 			f.status = bosonConfigStatus{LoadedAt: &now, OK: true, RestartRequired: []string{}}
@@ -142,7 +146,11 @@ func (f *bosonFollower) check(force bool) {
 	f.pol.lists.Store(l)
 	now := time.Now().UTC()
 	f.status = bosonConfigStatus{LoadedAt: &now, FileMtime: &mt, OK: true, RestartRequired: []string{}}
-	f.log("config: loaded %s (%d ports, %d allowed, %d denied hosts)", f.path, len(l.ports), len(l.allow), len(l.deny))
+	ports := fmt.Sprintf("%d ports", len(l.ports))
+	if l.anyPort {
+		ports = "any port but system and well-known services' ports"
+	}
+	f.log("config: loaded %s (%s, %d allowed, %d denied hosts)", f.path, ports, len(l.allow), len(l.deny))
 }
 
 // fail keeps the last good lists and reports err (f.mu held).
