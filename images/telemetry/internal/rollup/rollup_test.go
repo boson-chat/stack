@@ -22,6 +22,12 @@ var day0 = time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 
 func seed(t *testing.T) *store.Store {
 	t.Helper()
+	return seedAt(t, day0)
+}
+
+// seedAt stores two installs' reports and an app's on day.
+func seedAt(t *testing.T, day0 time.Time) *store.Store {
+	t.Helper()
 	st, err := store.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +159,11 @@ func TestRealVictoriaMetrics(t *testing.T) {
 	if url == "" {
 		t.Skip("TELEMETRY_TEST_VM_URL not set")
 	}
-	st := seed(t)
+	// A recent day, not the fixed day0: VictoriaMetrics drops samples older
+	// than its retention (a month by default) on import, so a fixed date
+	// fails this test for good a month after it was written.
+	day0 := time.Now().UTC().Truncate(24 * time.Hour).Add(-3 * 24 * time.Hour)
+	st := seedAt(t, day0)
 	c := &vm.Client{URL: url, HTTP: http.DefaultClient}
 	now := day0.Add(2 * 24 * time.Hour)
 	r := &rollup.Rollup{Store: st, VM: c, Now: func() time.Time { return now }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
