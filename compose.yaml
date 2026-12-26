@@ -1573,7 +1573,8 @@ services:
 
   # webircgateway (docs/web.md): the browser client's IRC connections,
   # WebSocket in (wss://WEB_HOST/webirc/websocket/), TCP/TLS out to any IRC
-  # network, with WEBIRC to the networks that trust it. IRC ports only, no
+  # network, with WEBIRC to the networks that trust it. IRC ports only (unless
+  # any_port; never system or well-known services' ports), no
   # internal addresses (except the aliases below), per-IP caps.
   webircgateway:
     <<: *restart
@@ -1587,9 +1588,11 @@ services:
       # listener, with WEBIRC.
       WEBIRC_ALIASES: ${WEBIRC_ALIASES:-${IRC_HOST:-irc.invalid}:6697=ergo:6680,${IRC_HOST:-irc.invalid}:6667=ergo:6680}
       WEBIRC_PASSWORDS: ${WEBIRC_PASSWORDS:-ergo=${WEBIRC_PASSWORD:-}}
-      # Defaults; config/boson.yaml webirc.extra_ports, .upstream_allow and
-      # .upstream_deny win (live; the admin panel's Web gateway settings).
+      # Defaults; config/boson.yaml webirc.extra_ports, .any_port,
+      # .upstream_allow and .upstream_deny win (live; the admin panel's Web
+      # gateway settings).
       WEBIRC_EXTRA_PORTS: ${WEBIRC_EXTRA_PORTS:-}
+      WEBIRC_ANY_PORT: ${WEBIRC_ANY_PORT:-false}
       WEBIRC_UPSTREAM_ALLOW: ${WEBIRC_UPSTREAM_ALLOW:-}
       WEBIRC_UPSTREAM_DENY: ${WEBIRC_UPSTREAM_DENY:-}
       BOSON_CONFIG: /config/boson.yaml

@@ -6,9 +6,10 @@
 #               dial time, take the client IP from the right of
 #               X-Forwarded-For, read whole WebSocket messages, a throttle burst,
 #               QUIT and close the network connection as soon as the client goes
-#   src/      — zz_boson_policy.go: IRC ports only, aliases, allow/deny lists,
-#               per-IP caps, WEBIRC passwords (all from the environment);
-#               zzz_boson_config.go: extra ports and allow/deny lists from
+#   src/      — zz_boson_policy.go: IRC ports only (or any port but system and
+#               well-known services'), aliases, allow/deny lists, per-IP caps,
+#               WEBIRC passwords (all from the environment);
+#               zzz_boson_config.go: extra ports, any port and allow/deny lists from
 #               config/boson.yaml (webirc:), followed live, status on :8081;
 #               zz_boson_close.go: leaving the network when the client closes
 # entrypoint.sh renders the config file from the environment.

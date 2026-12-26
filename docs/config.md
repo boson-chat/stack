@@ -118,7 +118,8 @@ admin needs to change it in the panel.
 | `files.storage.min_free` | size | `2GB` | live | files | `settings.manage` |
 | `files.storage.capacity` | size (s3 only) | – (no guard) | live | files | `settings.manage` |
 | `files.storage.s3.endpoint` / `.bucket` / `.region` / `.path_style` / `.public_base_url` | string / string / string / bool / URL | – / – / `auto` / `true` / – | **restart** | files | `settings.manage` |
-| `webirc.extra_ports` | list of ports (`4353`) and ranges (`"8000-8001"`) besides the IRC defaults; never below 1024 or a well-known service's ([web.md](web.md#the-gateway)) | `WEBIRC_EXTRA_PORTS` | live | webircgateway | `services.manage` (Web gateway) |
+| `webirc.extra_ports` | list of ports (`6680`) and ranges (`"8000-8001"`) besides the IRC defaults and evrd's 4353; never below 1024 or a well-known service's ([web.md](web.md#the-gateway)) | `WEBIRC_EXTRA_PORTS` | live | webircgateway | `services.manage` (Web gateway) |
+| `webirc.any_port` | bool: any port from 1024 up except well-known services' (`extra_ports` not needed); system and well-known services' ports stay refused regardless | `WEBIRC_ANY_PORT` (`false`) | live | webircgateway | `services.manage` (Web gateway) |
 | `webirc.upstream_allow` / `.upstream_deny` | lists of host globs (`*.libera.chat`); deny wins, an empty allow list = any public server | `WEBIRC_UPSTREAM_ALLOW` / `WEBIRC_UPSTREAM_DENY` | live | webircgateway | `services.manage` (Web gateway) |
 | `admin.directory_registration` | bool | `ADMIN_DIRECTORY_REGISTRATION` | live | admin | `directory.manage` |
 | `admin.directory_hostname` | hostname | `IRC_HOST` (admin's `IRC_CHECK_SERVER_NAME`) | live | admin | `directory.manage` |

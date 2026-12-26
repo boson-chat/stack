@@ -11,6 +11,9 @@ package webircgateway
 //	WEBIRC_EXTRA_PORTS      ports allowed besides the IRC defaults ("6680,8000-8001");
 //	                        never a system port (< 1024) or a well-known service's
 //	                        (bosonForbiddenPorts)
+//	WEBIRC_ANY_PORT         true: any port from 1024 up that isn't a well-known
+//	                        service's (default false); system ports and
+//	                        bosonForbiddenPorts stay refused
 //	WEBIRC_ALIASES          internal targets: "irc.boson.chat:6697=ergo:6680,…"
 //	WEBIRC_ALLOW_PRIVATE    true: any destination may be internal (dev/e2e only)
 //	WEBIRC_UPSTREAM_ALLOW   hostname globs; when set, only these ("*.libera.chat,irc.oftc.net")
@@ -21,9 +24,9 @@ package webircgateway
 //	WEBIRC_THROTTLE_BURST   lines a registered client may send at once before the
 //	                        throttle (lines/s, config) applies (default 20)
 //
-// The extra ports and the allow/deny lists can also come from the stack
-// config file (BOSON_CONFIG, webirc: section, zz_boson_config.go), followed
-// live; a key there wins over its variable.
+// The extra ports, any port and the allow/deny lists can also come from the
+// stack config file (BOSON_CONFIG, webirc: section, zzz_boson_config.go),
+// followed live; a key there wins over its variable.
 //
 // Refusals reach the client as one IRC line before the socket closes:
 //
@@ -47,8 +50,8 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// The ports IRC networks listen on.
-var bosonDefaultPorts = []string{"6660-6669", "6697", "7000", "7070", "9999"}
+// The ports IRC networks listen on, and evrd's (Boson's bouncer) 4353.
+var bosonDefaultPorts = []string{"4353", "6660-6669", "6697", "7000", "7070", "9999"}
 
 // bosonMaxFrame caps one WebSocket message (an IRC line with tags is at
 // most 8191 + 512 bytes; a client may batch a few).
@@ -68,7 +71,9 @@ type bosonIPState struct {
 // bosonLists are the parts of the policy the config file can change while
 // the gateway runs.
 type bosonLists struct {
-	ports       map[int]bool
+	ports map[int]bool
+	// anyPort: every port bosonPortAllowed allows, besides ports.
+	anyPort     bool
 	allow, deny []glob.Glob
 }
 
@@ -78,6 +83,7 @@ type bosonPolicy struct {
 	// env* are the variables' values: what a key absent from the file
 	// falls back to.
 	envExtra, envAllow, envDeny []string
+	envAnyPort                  bool
 
 	aliases      map[string]bosonAlias // "host:port", lowercase
 	allowPrivate bool
@@ -186,10 +192,10 @@ func bosonDefault(port int) bool {
 	return false
 }
 
-// buildLists makes the live lists from the extra ports and the allow/deny
-// globs.
-func buildLists(extra, allow, deny []string) (*bosonLists, error) {
-	l := &bosonLists{}
+// buildLists makes the live lists from the extra ports, any port and the
+// allow/deny globs.
+func buildLists(extra []string, anyPort bool, allow, deny []string) (*bosonLists, error) {
+	l := &bosonLists{anyPort: anyPort}
 	var err error
 	if l.ports, err = parsePorts(append(append([]string{}, bosonDefaultPorts...), extra...)); err != nil {
 		return nil, fmt.Errorf("extra ports: %w", err)
@@ -213,6 +219,25 @@ func buildLists(extra, allow, deny []string) (*bosonLists, error) {
 
 // cur is the lists in effect.
 func (p *bosonPolicy) cur() *bosonLists { return p.lists.Load().(*bosonLists) }
+
+// envLists is the lists from the variables alone (they were checked at
+// start).
+func (p *bosonPolicy) envLists() *bosonLists {
+	l, _ := buildLists(p.envExtra, p.envAnyPort, p.envAllow, p.envDeny)
+	return l
+}
+
+// portRefusal is "" when the lists allow port, else why not.
+func (l *bosonLists) portRefusal(port int) string {
+	if l.ports[port] {
+		return ""
+	}
+	if !l.anyPort {
+		return fmt.Sprintf("port %d is not an IRC port", port)
+	}
+	// Any port: still never a system port or a well-known service's.
+	return bosonPortAllowed(port)
+}
 
 func splitList(v string) []string {
 	var out []string
@@ -252,6 +277,17 @@ func intEnv(get func(string) string, k string, def int) (int, error) {
 	return n, nil
 }
 
+// boolEnv reads a true/false variable (unset = false).
+func boolEnv(get func(string) string, k string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(get(k))) {
+	case "", "false", "0", "no":
+		return false, nil
+	case "true", "1", "yes":
+		return true, nil
+	}
+	return false, fmt.Errorf("%s must be true or false", k)
+}
+
 func loadBosonPolicy(get func(string) string) (*bosonPolicy, error) {
 	p := &bosonPolicy{
 		aliases:   map[string]bosonAlias{},
@@ -274,8 +310,11 @@ func loadBosonPolicy(get func(string) string) (*bosonPolicy, error) {
 		}
 		p.envExtra = append(p.envExtra, spec)
 	}
+	if p.envAnyPort, err = boolEnv(get, "WEBIRC_ANY_PORT"); err != nil {
+		return nil, err
+	}
 	p.envAllow, p.envDeny = splitList(get("WEBIRC_UPSTREAM_ALLOW")), splitList(get("WEBIRC_UPSTREAM_DENY"))
-	l, err := buildLists(p.envExtra, p.envAllow, p.envDeny)
+	l, err := buildLists(p.envExtra, p.envAnyPort, p.envAllow, p.envDeny)
 	if err != nil {
 		return nil, fmt.Errorf("WEBIRC_*: %w", err)
 	}
@@ -295,12 +334,8 @@ func loadBosonPolicy(get func(string) string) (*bosonPolicy, error) {
 		}
 		p.aliases[net.JoinHostPort(fh, strconv.Itoa(fp))] = bosonAlias{host: th, port: tp}
 	}
-	switch strings.ToLower(strings.TrimSpace(get("WEBIRC_ALLOW_PRIVATE"))) {
-	case "", "false", "0", "no":
-	case "true", "1", "yes":
-		p.allowPrivate = true
-	default:
-		return nil, fmt.Errorf("WEBIRC_ALLOW_PRIVATE must be true or false")
+	if p.allowPrivate, err = boolEnv(get, "WEBIRC_ALLOW_PRIVATE"); err != nil {
+		return nil, err
 	}
 	for _, kv := range splitList(get("WEBIRC_PASSWORDS")) {
 		h, pw, ok := strings.Cut(kv, "=")
@@ -356,8 +391,8 @@ func (p *bosonPolicy) decide(host string, port int, tls bool) bosonDecision {
 		return refused("host", "send HOST <server>:[+]<port> first")
 	}
 	l := p.cur()
-	if !l.ports[port] {
-		return refused("port", fmt.Sprintf("port %d is not an IRC port", port))
+	if why := l.portRefusal(port); why != "" {
+		return refused("port", why)
 	}
 	if a, ok := p.aliases[net.JoinHostPort(host, strconv.Itoa(port))]; ok {
 		return bosonDecision{host: a.host, port: a.port, tls: false, allowPrivate: true, password: p.passwords[a.host]}
