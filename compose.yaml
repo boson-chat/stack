@@ -321,7 +321,7 @@ services:
   evrd:
     <<: *restart
     profiles: [bridge]
-    image: ${EVRD_IMAGE:-ghcr.io/4evrd/evrd:0.66.0}
+    image: ${EVRD_IMAGE:-ghcr.io/4evrd/evrd:0.66.1}
     network_mode: "service:evrd-links"
     # Waits for its certificate (certsync copies IRC_HOST's from Traefik);
     # evrd re-reads it when it changes.
@@ -1544,7 +1544,7 @@ services:
   web:
     <<: *restart
     profiles: [web]
-    image: ${WEB_IMAGE:-harbor.floret.dev/boson/web:0.111.1}
+    image: ${WEB_IMAGE:-harbor.floret.dev/boson/web:0.111.5}
     environment:
       BOSON_AUTH_URL: https://${AUTH_HOST:-auth.invalid}
       BOSON_API_URL: ${WEB_API_URL:-https://${API_HOST:-api.${DOMAIN:-localhost}}}
